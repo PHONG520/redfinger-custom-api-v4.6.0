@@ -84,3 +84,8 @@ Admins can create access keys with a duration from 1 to 87,600 hours and a devic
 - Admin login disables the submit button while authenticating and clears the token field after a failed attempt.
 - Run `npm run check` before deployment.
 - Read `SECURITY.md` before publishing. This package has not been deployed against your actual Render/Supabase environment; configure and verify it there.
+
+
+### GitHub Pages API URL configuration
+
+On GitHub Pages, open the dashboard and enter your Render service root URL in **Địa chỉ API Render**, for example `https://your-service.onrender.com`, then click **Lưu địa chỉ API**. The URL is stored in that browser only; it contains no secret. You may also set `window.API_BASE` in `public/config.js` before publishing. Keep `CORS_ORIGIN` on Render set to `https://phong520.github.io`.
