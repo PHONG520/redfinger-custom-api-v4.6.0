@@ -1,4 +1,4 @@
-# Redfinger Custom API V4.7.0 — Security Hardened
+# Redfinger Custom API V4.7.1 — Security Hardened
 
 Independent API starter with a red-and-gold security-themed admin dashboard, expiring hashed sessions, audit events, metadata CRUD and optional Supabase persistence. This project **does not connect to or control real Redfinger cloud phones**.
 
@@ -77,7 +77,7 @@ Admins can create access keys with a duration from 1 to 87,600 hours and a devic
 - Keep `ADMIN_TOKEN` secret and rotate it if it was shared publicly.
 
 
-## V4.7.0 final security pass
+## V4.7.1 final security pass
 - Removed the local `.env` from the distributable ZIP so trial credentials are not uploaded to GitHub.
 - Production refuses missing, placeholder, or shorter-than-32-character admin/user secrets.
 - Added no-store headers to API responses, request IDs, clearer rate-limit responses, and a documented deployment security checklist.
@@ -91,6 +91,6 @@ Admins can create access keys with a duration from 1 to 87,600 hours and a devic
 On GitHub Pages, open the dashboard and enter your Render service root URL in **Địa chỉ API Render**, for example `https://your-service.onrender.com`, then click **Lưu địa chỉ API**. The URL is stored in that browser only; it contains no secret. You may also set `window.API_BASE` in `public/config.js` before publishing. Keep `CORS_ORIGIN` on Render set to `https://phong520.github.io`.
 
 
-## V4.7.0 — Key Management Edition
+## V4.7.1 — Key Management Edition
 
 The admin dashboard is now focused on access-key management only: create keys, search/filter by status, export key metadata as CSV, revoke keys, and view key status summaries. Raw keys are shown only once at creation; CSV exports never contain raw keys or key hashes. The API remains independent metadata software and does not connect to or control third-party cloud phones.

@@ -1,4 +1,4 @@
-# Redfinger Custom API V4.7.0 — Key Management Edition
+# Redfinger Custom API V4.7.1 — Key Management Edition
 
 ## Giao diện
 - Dashboard chỉ tập trung quản lý key truy cập.

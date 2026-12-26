@@ -1,6 +1,6 @@
 {
   "name": "redfinger-custom-api",
-  "version": "4.7.0",
+  "version": "4.7.1",
   "private": true,
   "description": "Key-only administration console with Supabase persistence, expiring access keys and hardened sessions",
   "main": "src/server.js",
