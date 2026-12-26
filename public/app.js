@@ -1,38 +1,133 @@
 'use strict';
-const $=id=>document.getElementById(id);let API_BASE=String(window.API_BASE||'').replace(/\/$/,'');let adminSession='';let cachedKeys=[];let cachedAudit=[];let cachedDevices=[];let cachedSessions=[];let refreshTimer=null;
-function showNotice(message,bad=false){const el=$('notice');el.textContent=message;el.classList.toggle('bad',bad);el.hidden=false;setTimeout(()=>{el.hidden=true},6000)}
-function setApiStatus(message,bad=false){const el=$('apiBaseStatus');if(el){el.textContent=message;el.classList.toggle('bad',bad)}}
-function normalizeApiBase(value){const u=new URL(String(value||'').trim());if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw new Error('Nhập URL gốc, ví dụ https://ten-dich-vu.onrender.com');return u.origin}
-(function initApiConfig(){const input=$('apiBaseInput');if(input)input.value=API_BASE;const save=$('saveApiBase');if(save)save.addEventListener('click',()=>{try{const value=normalizeApiBase(input.value);API_BASE=value;window.API_BASE=value;try{localStorage.setItem('REDFINGER_API_BASE',value)}catch(_){}setApiStatus('Đã lưu URL API: '+value+'. Đang kiểm tra kết nối…');fetch(value+'/api/health',{headers:{Accept:'application/json'}}).then(async r=>{let d={};try{d=await r.json()}catch(_){}if(!r.ok)throw new Error(d.message||'HTTP '+r.status);$('connection').textContent='API đã phản hồi';setApiStatus('Kết nối API thành công. '+(d.version?'Phiên bản: '+d.version+'. ':'')+'Trạng thái: '+(d.status||'online')+'.');}).catch(e=>setApiStatus('Đã lưu URL nhưng chưa kết nối được: '+e.message+'. Hãy kiểm tra Render và CORS.',true));}catch(e){setApiStatus(e.message,true)}})})();
-async function api(path,options={}){const headers={'Content-Type':'application/json',...(options.headers||{})};if(adminSession)headers.Authorization=`Bearer ${adminSession}`;const res=await fetch(API_BASE+path,{...options,headers});let data={};try{data=await res.json()}catch{}if(!res.ok)throw new Error(data.message||data.error||`HTTP ${res.status}`);return data}
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function formatDate(s){if(!s)return '—';const d=new Date(s);return Number.isNaN(+d)?'—':d.toLocaleString('vi-VN')}
-function duration(s){const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${m}m`:`${m} phút`}
-async function login(e){
- e.preventDefault();
- const form=$('loginForm'), button=form.querySelector('button[type="submit"]');
- $('loginError').textContent='';
- if(button.disabled)return;
- button.disabled=true;button.textContent='Đang xác thực…';
- try{
-   const data=await api('/api/admin/login',{method:'POST',body:JSON.stringify({token:$('adminToken').value})});
-   adminSession=data.token;$('adminToken').value='';$('login').hidden=true;$('dashboard').hidden=false;$('connection').textContent='Đã xác thực';
-   await refreshAll();if(!refreshTimer)refreshTimer=setInterval(()=>{if(adminSession&&!document.hidden)refreshAll()},60000);
- }catch(err){
-   $('loginError').textContent='Đăng nhập thất bại: '+err.message;
-   $('adminToken').value='';$('adminToken').focus();
- }finally{button.disabled=false;button.innerHTML='Xác thực an toàn <span>↗</span>'}
+const $ = id => document.getElementById(id);
+let API_BASE = String(window.API_BASE || '').replace(/\/$/, '');
+let adminSession = '';
+let cachedKeys = [];
+let refreshTimer = null;
+let noticeTimer = null;
+function showNotice(message, bad = false) {
+  const el = $('notice'); el.textContent = message; el.classList.toggle('bad', bad); el.hidden = false;
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { el.hidden = true; }, 6500);
 }
-function safeCsvCell(value){let v=String(value??'');if(/^[=+@\-\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'}
-function renderDevices(){const q=($('deviceFilter')?.value||'').trim().toLowerCase();const rows=cachedDevices.filter(d=>`${d.name||''} ${d.note||''}`.toLowerCase().includes(q));$('deviceRows').innerHTML=rows.length?rows.map(d=>`<tr><td>${esc(d.name)}</td><td>${esc(d.note||'—')}</td><td>${esc(formatDate(d.created_at||d.createdAt))}</td><td><button class="delete" data-delete="${esc(d.id)}">Xóa</button></td></tr>`).join(''):'<tr><td colspan="4" class="muted">Không có metadata phù hợp.</td></tr>'}
-function renderSessions(){const rows=cachedSessions.slice().sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));$('sessionRows').innerHTML=rows.length?rows.map(s=>`<tr><td><span class="status-pill ${s.role==='admin'?'active':'expired'}">${esc(s.role||'user')}</span></td><td>${esc(formatDate(s.created_at))}</td><td>${esc(formatDate(s.expires_at))}</td><td><span class="status-pill active">Đang hoạt động</span></td></tr>`).join(''):'<tr><td colspan="4" class="muted">Không có phiên hoạt động.</td></tr>'}
-function renderKeys(){const q=($('keyFilter')?.value||'').trim().toLowerCase();const rows=cachedKeys.filter(k=>`${k.label} ${k.status}`.toLowerCase().includes(q));$('keyRows').innerHTML=rows.length?rows.map(k=>`<tr><td>${esc(k.label)}</td><td>${esc(k.duration_hours)} giờ</td><td>${k.device_limit===0?'Không giới hạn':esc(k.device_limit)}</td><td>${esc(formatDate(k.expires_at))}</td><td><span class="status-pill ${esc(k.status)}">${esc(k.status)}</span></td><td>${k.status==='active'?`<button class="delete" data-revoke-key="${esc(k.id)}">Thu hồi</button>`:'—'}</td></tr>`).join(''):'<tr><td colspan="6" class="muted">Không có key phù hợp.</td></tr>'}function renderAudit(){const q=($('auditFilter')?.value||'').trim().toLowerCase();const rows=cachedAudit.filter(a=>`${a.action} ${a.actor||''} ${a.ip||''}`.toLowerCase().includes(q));$('auditRows').innerHTML=rows.length?rows.slice(0,50).map(a=>`<div class="audit-item"><strong>${esc(a.action)}</strong><small>${esc(a.actor||'system')} · ${esc(formatDate(a.created_at))}</small></div>`).join(''):'<p class="muted">Không có sự kiện phù hợp.</p>'}function exportAudit(){const rows=[['action','actor','ip','created_at','detail'],...cachedAudit.map(a=>[a.action,a.actor||'',a.ip||'',a.created_at||'',JSON.stringify(a.detail||{})])];const csv=rows.map(r=>r.map(safeCsvCell).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='redfinger-audit-log.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-async function refreshAll(){try{const [overview,devices,audit,sessions,health]=await Promise.all([api('/api/admin/overview'),api('/api/admin/devices'),api('/api/admin/audit'),api('/api/admin/sessions'),fetch(API_BASE+'/api/health').then(async r=>({httpOk:r.ok,data:await r.json().catch(()=>({}))}))]);$('deviceCount').textContent=overview.devices;$('sessionCount').textContent=overview.activeSessions;$('eventCount').textContent=overview.events;$('keyCount').textContent=overview.keys||0;$('uptime').textContent=duration(overview.uptimeSeconds);$('runtime').textContent=`Node ${esc(overview.node)} · RAM ${overview.memory} MB`;$('dbStatus').textContent='DATABASE · '+(overview.database==='supabase'?'SUPABASE PERSISTENT':'MEMORY ONLY');cachedDevices=devices.devices||[];renderDevices();cachedAudit=audit.events||[];renderAudit();cachedSessions=sessions.sessions||[];renderSessions();const keyData=await api('/api/admin/keys');cachedKeys=keyData.keys||[];renderKeys();const healthy=health.httpOk&&health.data?.ok;$('apiHealth').textContent=healthy?'HEALTHY':'DEGRADED';$('apiHealth').classList.toggle('health-bad',!healthy);$('apiHealthDetail').textContent=`${health.data?.database||'unknown'} · ${health.data?.persistence||'unknown'}`;$('connection').textContent='API hoạt động';$('lastRefresh').textContent='Cập nhật: '+new Date().toLocaleTimeString('vi-VN');if(!overview.persistent)showNotice('Cảnh báo: Supabase chưa được cấu hình. Dữ liệu chỉ nằm trong RAM và sẽ mất khi Render khởi động lại.',true)}catch(err){showNotice('Không thể tải dữ liệu: '+err.message,true);$('apiHealth').textContent='ERROR';$('apiHealth').classList.add('health-bad');$('apiHealthDetail').textContent='Không lấy được dữ liệu';if(/UNAUTHORIZED|FORBIDDEN/.test(err.message))logout()}}
-async function createKey(e){e.preventDefault();try{const data=await api('/api/admin/keys',{method:'POST',body:JSON.stringify({label:$('keyLabel').value,durationHours:Number($('keyHours').value),deviceLimit:Number($('keyDevices').value)})});$('newKey').hidden=false;$('newKey').innerHTML=`<strong>Key mới — hãy sao chép ngay:</strong><code>${esc(data.key)}</code><button type="button" id="copyKey" class="ghost">Sao chép key</button><small>Hết hạn: ${esc(formatDate(data.record.expires_at))}</small>`;$('copyKey').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(data.key);showNotice('Đã sao chép key.')}catch{showNotice('Không thể tự sao chép; hãy chọn và sao chép mã.',true)}});$('keyLabel').value='';showNotice('Đã tạo key. Hãy lưu mã ngay; mã thô không thể xem lại.');await refreshAll()}catch(err){showNotice('Không thể tạo key: '+err.message,true)}}
-async function revokeKey(id){if(!confirm('Thu hồi key này? Người dùng sẽ không thể đăng nhập mới bằng key đó.'))return;try{await api('/api/admin/keys/'+encodeURIComponent(id),{method:'DELETE'});showNotice('Đã thu hồi key.');await refreshAll()}catch(err){showNotice('Không thể thu hồi: '+err.message,true)}}
-async function addDevice(e){e.preventDefault();try{await api('/api/admin/dashboard/devices',{method:'POST',body:JSON.stringify({name:$('deviceName').value,note:$('deviceNote').value})});$('deviceForm').reset();showNotice('Đã thêm bản ghi metadata.');await refreshAll()}catch(err){showNotice('Không thể thêm: '+err.message,true)}}
-async function deleteDevice(id){if(!confirm('Xóa bản ghi metadata này? Thao tác không thể hoàn tác.'))return;try{await api('/api/admin/devices/'+encodeURIComponent(id),{method:'DELETE'});showNotice('Đã xóa bản ghi metadata.');await refreshAll()}catch(err){showNotice('Không thể xóa: '+err.message,true)}}
-async function logout(){if(refreshTimer)clearInterval(refreshTimer);refreshTimer=null;try{if(adminSession)await api('/api/logout',{method:'POST'})}catch{}adminSession='';$('dashboard').hidden=true;$('login').hidden=false;$('connection').textContent='Chưa kết nối'}
-$('keyFilter').addEventListener('input',renderKeys);$('deviceFilter').addEventListener('input',renderDevices);$('refreshAllBtn').addEventListener('click',refreshAll);$('auditFilter').addEventListener('input',renderAudit);$('exportAudit').addEventListener('click',exportAudit);$('loginForm').addEventListener('submit',login);$('keyForm').addEventListener('submit',createKey);$('keyRows').addEventListener('click',e=>{const b=e.target.closest('[data-revoke-key]');if(b)revokeKey(b.dataset.revokeKey)});$('deviceForm').addEventListener('submit',addDevice);$('refresh').addEventListener('click',refreshAll);$('logout').addEventListener('click',logout);$('deviceRows').addEventListener('click',e=>{const b=e.target.closest('[data-delete]');if(b)deleteDevice(b.dataset.delete)});
-
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(refreshTimer)clearInterval(refreshTimer);refreshTimer=null}else if(adminSession){refreshAll();if(!refreshTimer)refreshTimer=setInterval(()=>{if(adminSession&&!document.hidden)refreshAll()},60000)}});
+function setApiStatus(message, bad = false) { const el = $('apiBaseStatus'); el.textContent = message; el.classList.toggle('error', bad); }
+function normalizeApiBase(value) {
+  const u = new URL(String(value || '').trim());
+  if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || u.search || u.hash || u.pathname !== '/') throw new Error('Nhập URL gốc, ví dụ https://ten-dich-vu.onrender.com');
+  return u.origin;
+}
+(function initApiConfig() {
+  const input = $('apiBaseInput'); if (input) input.value = API_BASE;
+  $('saveApiBase').addEventListener('click', async () => {
+    try {
+      const value = normalizeApiBase(input.value); API_BASE = value; window.API_BASE = value;
+      try { localStorage.setItem('REDFINGER_API_BASE', value); } catch (_) {}
+      setApiStatus('Đang kiểm tra kết nối…');
+      const r = await fetch(value + '/api/health', { headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.message || d.error || `HTTP ${r.status}`);
+      $('connection').textContent = 'API phản hồi'; $('connectionLight').style.background = '#9dbb74';
+      setApiStatus(`Kết nối thành công · ${d.database || 'API online'} · ${d.persistence || 'status unknown'}`);
+    } catch (e) { setApiStatus('Không thể kết nối: ' + e.message + '. Kiểm tra URL và CORS_ORIGIN.', true); }
+  });
+})();
+async function api(path, options = {}) {
+  if (!API_BASE) throw new Error('Chưa cấu hình URL API Render.');
+  const headers = { Accept: 'application/json', 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (adminSession) headers.Authorization = `Bearer ${adminSession}`;
+  const res = await fetch(API_BASE + path, { ...options, headers, cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || data.error || `HTTP ${res.status}`);
+    err.status = res.status; err.requestId = data.requestId || res.headers.get('X-Request-ID') || '';
+    throw err;
+  }
+  return data;
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+function formatDate(s) { if (!s) return '—'; const d = new Date(s); return Number.isNaN(+d) ? '—' : d.toLocaleString('vi-VN'); }
+function statusOf(k) { if (k.revoked_at || k.status === 'revoked') return 'revoked'; if (k.status === 'expired' || Date.parse(k.expires_at) <= Date.now()) return 'expired'; return 'active'; }
+const statusLabels = { active: 'Đang hoạt động', expired: 'Đã hết hạn', revoked: 'Đã thu hồi' };
+function renderStats() {
+  const states = cachedKeys.map(statusOf);
+  $('totalKeys').textContent = cachedKeys.length;
+  $('activeKeys').textContent = states.filter(s => s === 'active').length;
+  $('expiredKeys').textContent = states.filter(s => s === 'expired').length;
+  $('revokedKeys').textContent = states.filter(s => s === 'revoked').length;
+}
+function renderKeys() {
+  const q = $('keySearch').value.trim().toLocaleLowerCase('vi');
+  const status = $('statusFilter').value;
+  const rows = cachedKeys.filter(k => {
+    const s = statusOf(k); return `${k.label || ''} ${k.id || ''}`.toLocaleLowerCase('vi').includes(q) && (status === 'all' || s === status);
+  });
+  $('resultsCount').textContent = `${rows.length} / ${cachedKeys.length} key`;
+  $('keyRows').innerHTML = rows.length ? rows.map(k => {
+    const s = statusOf(k);
+    return `<tr><td><span class="key-name">${esc(k.label || 'Access key')}</span><span class="key-sub">ID · ${esc(String(k.id || '').slice(0, 8))}…</span></td><td>${esc(formatDate(k.created_at))}</td><td>${esc(k.duration_hours)} giờ</td><td>${Number(k.device_limit) === 0 ? 'Không giới hạn' : esc(k.device_limit)}</td><td>${esc(formatDate(k.expires_at))}</td><td><span class="status-pill ${s}">${statusLabels[s]}</span></td><td>${s === 'active' ? `<button class="button small-button revoke-button" type="button" data-revoke="${esc(k.id)}">Thu hồi</button>` : '<span class="muted">Không khả dụng</span>'}</td></tr>`;
+  }).join('') : '<tr><td colspan="7" class="empty">Không tìm thấy key phù hợp.</td></tr>';
+  renderStats();
+}
+async function login(e) {
+  e.preventDefault(); const btn = $('loginForm').querySelector('button[type="submit"]');
+  $('loginError').textContent = ''; if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Đang xác thực…';
+  try {
+    const data = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ token: $('adminToken').value }) });
+    adminSession = data.token; $('adminToken').value = ''; $('login').hidden = true; $('dashboard').hidden = false;
+    $('connection').textContent = 'Đã xác thực'; $('connectionLight').style.background = '#9dbb74';
+    await refreshKeys(); if (refreshTimer) clearInterval(refreshTimer); refreshTimer = setInterval(() => { if (adminSession && !document.hidden) refreshKeys(true); }, 60000);
+  } catch (e) {
+    $('loginError').textContent = 'Đăng nhập thất bại: ' + e.message + (e.requestId ? ` · Mã yêu cầu: ${e.requestId}` : ''); $('adminToken').value = ''; $('adminToken').focus();
+  } finally { btn.disabled = false; btn.innerHTML = '<span>Xác thực quản trị</span><span aria-hidden="true">↗</span>'; }
+}
+async function refreshKeys(silent = false) {
+  const btn = $('refreshBtn'); if (btn) btn.disabled = true;
+  try {
+    const data = await api('/api/admin/keys'); cachedKeys = Array.isArray(data.keys) ? data.keys : [];
+    renderKeys(); $('lastRefresh').textContent = 'Đồng bộ lúc ' + new Date().toLocaleTimeString('vi-VN');
+    $('connection').textContent = 'API hoạt động'; $('connectionLight').style.background = '#9dbb74';
+    if (!silent) showNotice('Đã đồng bộ ' + cachedKeys.length + ' key từ API.');
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) { showNotice('Phiên quản trị hết hạn hoặc không có quyền. Vui lòng đăng nhập lại.', true); await logout(false); }
+    else showNotice('Không tải được danh sách key: ' + e.message + (e.requestId ? ` · Request ID: ${e.requestId}` : ''), true);
+  } finally { if (btn) btn.disabled = false; }
+}
+function safeCsvCell(value) { let v = String(value ?? ''); if (/^[=+@\-\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }
+function exportKeys() {
+  const rows = [['id','label','duration_hours','device_limit','created_at','expires_at','status'], ...cachedKeys.map(k => [k.id,k.label,k.duration_hours,k.device_limit,k.created_at,k.expires_at,statusOf(k)])];
+  const csv = rows.map(row => row.map(safeCsvCell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'redfinger-keys-' + new Date().toISOString().slice(0,10) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function createKey(e) {
+  e.preventDefault(); const btn = $('keyForm').querySelector('button[type="submit"]'); if (btn.disabled) return; btn.disabled = true;
+  try {
+    const data = await api('/api/admin/keys', { method: 'POST', body: JSON.stringify({ label: $('keyLabel').value.trim(), durationHours: Number($('keyHours').value), deviceLimit: Number($('keyDevices').value) }) });
+    const raw = String(data.key || ''); const record = data.record || {};
+    if (!raw) throw new Error('Máy chủ không trả key mới. Hãy kiểm tra Render Logs trước khi thử lại.');
+    $('newKey').hidden = false;
+    $('newKey').innerHTML = `<strong>KEY MỚI · Sao chép ngay, key thô sẽ không hiển thị lần nữa</strong><code id="newKeyValue">${esc(raw)}</code><button type="button" id="copyKey" class="button button-quiet">Sao chép key</button><small>Hết hạn: ${esc(formatDate(record.expires_at))}</small>`;
+    $('copyKey').addEventListener('click', async () => { try { await navigator.clipboard.writeText(raw); showNotice('Đã sao chép key vào clipboard.'); } catch (_) { const range = document.createRange(); range.selectNodeContents($('newKeyValue')); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); showNotice('Không thể tự sao chép. Key đã được chọn để bạn sao chép thủ công.', true); } });
+    $('keyLabel').value = ''; showNotice('Tạo key thành công. Hãy lưu key ngay; hệ thống chỉ lưu hash và không thể hiển thị lại key thô.'); await refreshKeys(true);
+  } catch (e) { showNotice('Không thể tạo key: ' + e.message + (e.requestId ? ` · Request ID: ${e.requestId}` : ''), true); }
+  finally { btn.disabled = false; }
+}
+async function revokeKey(id) {
+  const key = cachedKeys.find(k => k.id === id); if (!key) return;
+  if (!confirm(`Thu hồi key “${key.label || 'Access key'}”? Người dùng sẽ không thể đăng nhập mới bằng key này và phiên liên kết có thể bị vô hiệu hóa.`)) return;
+  try { await api('/api/admin/keys/' + encodeURIComponent(id), { method: 'DELETE' }); showNotice('Đã thu hồi key.'); await refreshKeys(true); }
+  catch (e) { showNotice('Không thể thu hồi key: ' + e.message + (e.requestId ? ` · Request ID: ${e.requestId}` : ''), true); }
+}
+async function logout(callServer = true) {
+  if (refreshTimer) clearInterval(refreshTimer); refreshTimer = null;
+  if (callServer && adminSession) { try { await api('/api/logout', { method: 'POST' }); } catch (_) {} }
+  adminSession = ''; cachedKeys = []; $('dashboard').hidden = true; $('login').hidden = false; $('connection').textContent = 'Chưa kết nối'; $('connectionLight').style.background = '#71816f'; $('loginError').textContent = ''; $('adminToken').focus();
+}
+$('loginForm').addEventListener('submit', login);
+$('keyForm').addEventListener('submit', createKey);
+$('keySearch').addEventListener('input', renderKeys);
+$('statusFilter').addEventListener('change', renderKeys);
+$('refreshBtn').addEventListener('click', () => refreshKeys());
+$('exportKeys').addEventListener('click', exportKeys);
+$('keyRows').addEventListener('click', e => { const b = e.target.closest('[data-revoke]'); if (b) revokeKey(b.dataset.revoke); });
+$('logout').addEventListener('click', () => logout(true));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && adminSession) refreshKeys(true); });
